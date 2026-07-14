@@ -1,0 +1,81 @@
+# Process data about EEGs
+
+import csv
+import pandas as pd
+from scipy.signal import welch, ShortTimeFFT, iirnotch, filtfilt, butter, sosfiltfilt
+from scipy.signal.windows import hann
+from sklearn.decomposition import FastICA
+import numpy as np
+import matplotlib.pyplot as plt
+from multiprocessing import Process
+
+channels = [[], [], [], []]
+acc = [[], [], []]
+
+P = { 'delta': 0, 'theta': 0, 'alpha': 0, 'beta': 0, 'gamma': 0 }
+LOG_FILE = open('log.txt', 'w')
+with open('s01_ex01_s01.txt', 'r', encoding='utf-8', newline='') as f:
+    reader = csv.reader(f)
+    next(reader)
+    for row in reader:
+        for i in range(0, 4):
+            channels[i].append(float(row[i + 1]))
+        for i in range(0, 3):
+            acc[i].append(float(row[i + 5]))
+
+bands = []
+for i in range(0, 4):
+    b_notch, a_notch = iirnotch(62.5, Q=20, fs=250) # max around ~62.5 - 63 [Hz]
+    channels[i] = filtfilt(b_notch, a_notch, channels[i])
+    sos = butter(
+        4,
+        [0.5, 46],
+        btype="bandpass",
+        fs=250,
+        output="sos"
+    )
+
+    channels[i] = sosfiltfilt(sos, channels[i])
+    f, Pxx = welch(
+        channels[i],
+        fs=250,
+        nperseg=500
+    )
+   
+    # Trapezoid Integration Method
+    # And filtering by bands through intervals
+    bands.append({
+        "delta": np.trapz(Pxx[(f>=0.5)&(f<4)], f[(f>=0.5)&(f<4)]),
+        "theta": np.trapz(Pxx[(f>=4)&(f<8)], f[(f>=4)&(f<8)]),
+        "alpha": np.trapz(Pxx[(f>=8)&(f<13)], f[(f>=8)&(f<13)]),
+        "beta":  np.trapz(Pxx[(f>=13)&(f<30)], f[(f>=13)&(f<30)]),
+        "gamma": np.trapz(Pxx[(f>=30)&(f<80)], f[(f>=30)&(f<80)])
+    })
+
+print(bands, file=LOG_FILE)
+
+def stft():
+    STFT = ShortTimeFFT(hann(256), hop=128, fs=250, scale_to='magnitude')
+    Sx = STFT.stft(np.array(channels[0]))
+
+    plt.figure(figsize=(10, 12))
+    plt.pcolormesh(STFT.t(len(channels[0])), STFT.f, 10 * np.log10(np.abs(Sx) ** 2 + 1e-12), shading="gouraud")
+    plt.ylabel("Frequency [Hz]")
+    plt.xlabel("Time [s]")
+    plt.colorbar(label="Power [dB]")
+    plt.show()
+
+if __name__ == '__main__':
+    proc = Process(target=stft)
+    proc.start()
+    ica = FastICA(n_components=3, algorithm='parallel', random_state=42)
+    out = ica.fit_transform(np.array(channels).T)
+    print('Fitted after FastICA algorithm', file=LOG_FILE)
+    print(out.shape, file=LOG_FILE)
+
+    print('First 50 values', file=LOG_FILE)
+    print(out[0:50], file=LOG_FILE)
+
+    print('Mixing matrix', file=LOG_FILE)
+    print(ica.mixing_, file=LOG_FILE)
+    proc.join()
