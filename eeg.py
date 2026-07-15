@@ -14,6 +14,7 @@ acc = [[], [], []]
 
 P = { 'delta': 0, 'theta': 0, 'alpha': 0, 'beta': 0, 'gamma': 0 }
 LOG_FILE = open('log.txt', 'w')
+THRESHOLD = 1.2
 with open('s01_ex01_s01.txt', 'r', encoding='utf-8', newline='') as f:
     reader = csv.reader(f)
     next(reader)
@@ -24,6 +25,14 @@ with open('s01_ex01_s01.txt', 'r', encoding='utf-8', newline='') as f:
             acc[i].append(float(row[i + 5]))
 
 bands = []
+acc = np.asarray(acc)
+channels = np.asarray(channels)
+
+mag = np.linalg.norm(acc, axis=0)
+mask = mag <= THRESHOLD
+
+channels = channels[:, mask]
+acc = acc[:, mask]
 for i in range(0, 4):
     b_notch, a_notch = iirnotch(62.5, Q=20, fs=250) # max around ~62.5 - 63 [Hz]
     channels[i] = filtfilt(b_notch, a_notch, channels[i])
@@ -79,3 +88,16 @@ if __name__ == '__main__':
     print('Mixing matrix', file=LOG_FILE)
     print(ica.mixing_, file=LOG_FILE)
     proc.join()
+
+    for i in range(out.shape[1]):
+        f, Pxx = welch(out[:, i], fs=250)
+
+        plt.figure()
+        plt.semilogy(f, Pxx)
+        plt.title(f"PSD of component {i}")
+    
+    plt.show()
+
+    inverse = ica.inverse_transform(out)
+    print('Inverse transform', file=LOG_FILE)
+    print(inverse, file=LOG_FILE)
