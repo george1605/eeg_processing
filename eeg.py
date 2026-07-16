@@ -8,6 +8,8 @@ from sklearn.decomposition import FastICA
 import numpy as np
 import matplotlib.pyplot as plt
 from multiprocessing import Process
+from mne_connectivity import spectral_connectivity_epochs
+import mne
 
 channels = [[], [], [], []]
 acc = [[], [], []]
@@ -61,7 +63,34 @@ for i in range(0, 4):
         "gamma": np.trapz(Pxx[(f>=30)&(f<80)], f[(f>=30)&(f<80)])
     })
 
+print("Bands", file=LOG_FILE)
 print(bands, file=LOG_FILE)
+features = []
+for x in bands:
+    total = np.asarray(list(x.values())).sum()
+    for k in x.keys():
+        x[k] = x[k] / total
+    features.append(x)
+
+print("\nFeatures", file=LOG_FILE)
+print(features, file=LOG_FILE)
+
+def plv():
+    sfreq = 250  
+    ch_names = [f'EEG_{i}' for i in range(4)]
+    ch_types = ['eeg'] * 4
+
+    info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types=ch_types)
+    raw = mne.io.RawArray(channels, info)
+
+    epoch_duration = 2.0 
+    events = mne.make_fixed_length_events(raw, id=1, duration=epoch_duration)
+
+    epochs = mne.Epochs(raw, events, event_id=1, tmin=0, tmax=epoch_duration, baseline=None, preload=True)
+    con = spectral_connectivity_epochs(epochs, fmin=0.5, fmax=46, method='plv', mode='cwt_morlet', cwt_freqs=np.arange(1, 46, 2))
+    data = con.get_data(output='dense')
+
+    print(data.mean(axis=2), file=LOG_FILE)
 
 def stft():
     STFT = ShortTimeFFT(hann(256), hop=128, fs=250, scale_to='magnitude')
@@ -74,9 +103,19 @@ def stft():
     plt.colorbar(label="Power [dB]")
     plt.show()
 
+def entropy():
+    P = Pxx / Pxx.sum()
+    entropy = -np.sum(P * np.log2(P + 1e-12))
+    entropy /= np.log2(len(P)) # normalizing
+    print("Entropy: ", file=LOG_FILE)
+    print(entropy, file=LOG_FILE)
+
 if __name__ == '__main__':
     proc = Process(target=stft)
+    proc2 = Process(target=plv)
     proc.start()
+    proc2.start()
+    entropy()
     ica = FastICA(n_components=3, algorithm='parallel', random_state=42)
     out = ica.fit_transform(np.array(channels).T)
     print('Fitted after FastICA algorithm', file=LOG_FILE)
@@ -88,6 +127,7 @@ if __name__ == '__main__':
     print('Mixing matrix', file=LOG_FILE)
     print(ica.mixing_, file=LOG_FILE)
     proc.join()
+    proc2.join()
 
     for i in range(out.shape[1]):
         f, Pxx = welch(out[:, i], fs=250)
