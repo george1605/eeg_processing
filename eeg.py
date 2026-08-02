@@ -4,6 +4,7 @@ import csv
 import pandas as pd
 from scipy.signal import welch, ShortTimeFFT, iirnotch, filtfilt, butter, sosfiltfilt
 from scipy.signal.windows import hann
+from sklearn.cluster import KMeans
 from sklearn.decomposition import FastICA
 import numpy as np
 import matplotlib.pyplot as plt
@@ -141,3 +142,43 @@ if __name__ == '__main__':
     inverse = ica.inverse_transform(out)
     print('Inverse transform', file=LOG_FILE)
     print(inverse, file=LOG_FILE)
+
+    print('K Means on ICA components', file=LOG_FILE)
+    means = KMeans(n_clusters=3, random_state=42).fit(out)
+    print('Cluster centers', file=LOG_FILE)
+    print(means.cluster_centers_, file=LOG_FILE)
+
+    ax = plt.figure().add_subplot(projection='3d')
+
+    values = np.concatenate([
+        np.asarray(out[:20]).ravel(),
+        np.asarray(means.cluster_centers_).ravel()
+    ])
+
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='3d')
+
+    ax.scatter(
+        out[:, 0],
+        out[:, 1],
+        out[:, 2],
+        s=10,
+        alpha=0.6,
+        label='ICA components'
+    )
+
+    # KMeans centroids
+    ax.scatter(
+        means.cluster_centers_[:, 0],
+        means.cluster_centers_[:, 1],
+        means.cluster_centers_[:, 2],
+        s=100,
+        marker='X',
+        label='KMeans centroids'
+    )
+
+    ax.set_xlabel('ICA feature 1')
+    ax.set_ylabel('ICA feature 2')
+    ax.set_zlabel('ICA feature 3')
+    ax.legend()
+    plt.show()
